@@ -1,3 +1,6 @@
+import { motion } from 'framer-motion'
+import { Coins, Shield, TriangleAlert } from 'lucide-react'
+
 export function Leaderboard({ teams }) {
   const ranked = [...teams].sort((a, b) =>
     b.checkpoint - a.checkpoint ||
@@ -16,7 +19,14 @@ export function Leaderboard({ teams }) {
       </div>
       <div className="leaderboard">
         {ranked.map((team, index) => (
-          <div className={`leader-row ${index === 0 ? 'first-place' : ''}`} key={team.id}>
+          <motion.div
+            className={`leader-row ${index === 0 ? 'first-place' : ''}`}
+            key={team.id}
+            layout
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.28, delay: index * 0.05 }}
+          >
             <div className="rank"><span>RANK</span>#{index + 1}</div>
             <div className="leader-team">
               <div className="leader-avatar">{team.name.replace('Team ', '').charAt(0)}</div>
@@ -33,16 +43,16 @@ export function Leaderboard({ teams }) {
               <span>PTS</span>
             </div>
             <div className="coin-count">
-              <span className="coin">¢</span>
+              <span className="coin"><Coins size={11} /></span>
               <strong>{Number(team.coins || 0).toLocaleString()}</strong>
               <span>COINS</span>
             </div>
             <div className="status-badges">
-              {team.sabotage && <span className="status-badge sabotage">{team.sabotage}</span>}
-              {team.shieldActive && <span className="status-badge shield">SHIELD</span>}
+              {team.sabotage && <span className="status-badge sabotage"><TriangleAlert size={9} />{team.sabotage}</span>}
+              {team.shieldActive && <span className="status-badge shield"><Shield size={9} />SHIELD</span>}
               {!team.sabotage && !team.shieldActive && <span className="status-badge clear">READY</span>}
             </div>
-          </div>
+          </motion.div>
         ))}
       </div>
     </section>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
+import { Volume2, VolumeX, Pause, Play, RotateCcw, Zap } from 'lucide-react'
 import { CheckpointMap } from './components/CheckpointMap'
 import { Leaderboard } from './components/Leaderboard'
 import { SimControls } from './components/SimControls'
@@ -55,23 +57,23 @@ function App() {
   return (
     <main className="arena-shell">
       <header className="topbar">
-        <div className="brand-block">
-          <div className="gdg-mark" aria-label="GDG"><span>&lt;&gt;</span></div>
-          <div>
+        <motion.div className="brand-block" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
+          <div className="gdg-mark" aria-label="GDG"><span>&lt;/&gt;</span></div>
+          <div className="brand-copy">
             <p><span className="live-label">LIVE ARENA</span> GDG ON CAMPUS</p>
             <strong>LNCTS</strong>
-            <div className="event-subtitle">THE CODE HEIST // BUG BOUNTY CHECKPOINT RACE</div>
+            <div className="event-subtitle">THE CODE HEIST // BOUNTY RUN</div>
           </div>
-        </div>
+        </motion.div>
 
         <div className="race-clock">
           <span className="clock-caption">RACE CLOCK</span>
           <div className="timer">
             <strong>{formatTime(elapsed)}</strong>
             <div className="timer-actions">
-              <button type="button" onClick={() => setRunning(true)} aria-label="Start timer">▶</button>
-              <button type="button" onClick={() => setRunning(false)} aria-label="Pause timer">Ⅱ</button>
-              <button type="button" onClick={() => { setRunning(false); setElapsed(0) }} aria-label="Reset timer">↺</button>
+              <button type="button" onClick={() => setRunning(true)} aria-label="Start timer"><Play size={14} fill="currentColor" /></button>
+              <button type="button" onClick={() => setRunning(false)} aria-label="Pause timer"><Pause size={14} fill="currentColor" /></button>
+              <button type="button" onClick={() => { setRunning(false); setElapsed(0) }} aria-label="Reset timer"><RotateCcw size={14} /></button>
             </div>
           </div>
           <p><b>10 CHECKPOINTS</b><i />{arena.teams.length} TEAMS ACTIVE</p>
@@ -85,9 +87,10 @@ function App() {
             MOCK SIMULATION
           </label>
           <button className={`audio-pill ${soundEnabled ? 'on' : ''}`} type="button" onClick={() => setSoundEnabled((value) => !value)} aria-label="Toggle sound">
-            {soundEnabled ? 'AUDIO ON' : 'AUDIO OFF'}
+            {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            <span>{soundEnabled ? 'AUDIO' : 'MUTE'}</span>
           </button>
-          <button className="open-sim-button" type="button" onClick={() => setSimOpen((value) => !value)}>⚡ Simulation</button>
+          <button className="open-sim-button" type="button" onClick={() => setSimOpen((value) => !value)}><Zap size={13} fill="currentColor" /> CONTROL</button>
         </div>
       </header>
 
