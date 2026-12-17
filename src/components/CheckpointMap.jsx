@@ -13,7 +13,7 @@ const nodes = CHECKPOINT_NODES.map((node) => ({
   stage: node.label,
 }))
 
-export function CheckpointMap({ teams }) {
+export function CheckpointMap({ teams, onSelectTeam }) {
   const [bannerTeam, setBannerTeam] = useState(null)
   const previous = useRef({})
   const timeoutRef = useRef(null)
@@ -88,16 +88,18 @@ export function CheckpointMap({ teams }) {
                 {occupants.map((team) => {
                   const colorIndex = teams.findIndex((item) => item.id === team.id) % teamColors.length
                   return (
-                    <div
+                    <button
+                      type="button"
                       className={`team-pin ${teamColors[colorIndex]} ${team.sabotage ? 'team-sabotaged' : ''}`}
                       title={`${team.name}${team.sabotage ? ` — ${team.sabotage}` : ''}${team.shieldActive ? ' — Shield active' : ''}`}
                       key={team.id}
+                      onClick={() => onSelectTeam(team.id)}
                     >
                       <span className="team-avatar">{team.name.replace(/Team\s*/i, '').charAt(0).toUpperCase()}</span>
                       <span className="team-pin-name">{team.name.toUpperCase()}</span>
                       {team.sabotage && <span className="mini-status sabotage">!</span>}
                       {team.shieldActive && <span className="mini-status shield">S</span>}
-                    </div>
+                    </button>
                   )
                 })}
               </div>

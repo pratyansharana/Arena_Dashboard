@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Volume2, VolumeX, Pause, Play, RotateCcw, Zap } from 'lucide-react'
 import { CheckpointMap } from './components/CheckpointMap'
 import { Leaderboard } from './components/Leaderboard'
 import { SimControls } from './components/SimControls'
+import { TeamDetailViewer } from './components/TeamDetailViewer'
 import { useArenaData } from './hooks/useArenaData'
 import './App.css'
 
@@ -14,13 +15,83 @@ function formatTime(seconds) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
+function playArcadeStinger() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext
+  if (!AudioContextClass) return
+
+  const context = new AudioContextClass()
+  const notes = [220, 330, 440, 660]
+  const now = context.currentTime
+
+  notes.forEach((frequency, index) => {
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+    const start = now + (index * 0.09)
+    oscillator.type = index === 0 ? 'sawtooth' : 'square'
+    oscillator.frequency.setValueAtTime(frequency, start)
+    gain.gain.setValueAtTime(0.0001, start)
+    gain.gain.exponentialRampToValueAtTime(0.07, start + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18)
+    oscillator.connect(gain).connect(context.destination)
+    oscillator.start(start)
+    oscillator.stop(start + 0.19)
+  })
+
+  context.resume()
+  window.setTimeout(() => context.close(), 850)
+}
+
+function getAnnouncerVoice() {
+  const voices = window.speechSynthesis?.getVoices() ?? []
+  const englishVoices = voices.filter((voice) => voice.lang?.toLowerCase().startsWith('en'))
+
+  return englishVoices.find((voice) => {
+    const name = voice.name.toLowerCase()
+    return name.includes('natural') || name.includes('neural')
+  }) ?? englishVoices.find((voice) => {
+    const name = voice.name.toLowerCase()
+    return name.includes('google') || name.includes('microsoft')
+  }) ?? englishVoices.find((voice) => {
+    const name = voice.name.toLowerCase()
+    return name.includes('male') || name.includes('daniel') || name.includes('david')
+  }) ?? englishVoices[0]
+}
+
+function announceCheckpoint(team) {
+  playArcadeStinger()
+
+  if (!window.speechSynthesis) return
+  const utterance = new SpeechSynthesisUtterance(
+    `Team ${team.name}! Checkpoint ${team.checkpoint}!`,
+  )
+  const voice = getAnnouncerVoice()
+  if (voice) utterance.voice = voice
+  utterance.rate = 0.88
+  utterance.pitch = 0.76
+  utterance.volume = 1
+  window.speechSynthesis.resume()
+  window.speechSynthesis.cancel()
+  window.setTimeout(() => window.speechSynthesis.speak(utterance), 430)
+}
+
+function warmAnnouncerVoice() {
+  if (!window.speechSynthesis) return
+  window.speechSynthesis.getVoices()
+}
+
 function App() {
   const arena = useArenaData()
   const [elapsed, setElapsed] = useState(0)
   const [running, setRunning] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [simOpen, setSimOpen] = useState(false)
+  const [selectedTeamId, setSelectedTeamId] = useState(null)
   const previousFeedId = useRef(arena.feed[0]?.id)
+  const previousCheckpoints = useRef({})
+  const selectedTeam = useMemo(
+    () => arena.teams.find((team) => team.id === selectedTeamId),
+    [arena.teams, selectedTeamId],
+  )
 
   useEffect(() => {
     if (!running) return undefined
@@ -31,12 +102,12 @@ function App() {
   useEffect(() => {
     if (!soundEnabled || !arena.feed.length) return
     const newest = arena.feed[0]
-    if (previousFeedId.current !== newest.id && (newest.type === 'CHECKPOINT' || newest.type === 'SABOTAGE')) {
+    if (previousFeedId.current !== newest.id && newest.type === 'SABOTAGE') {
       const context = new (window.AudioContext || window.webkitAudioContext)()
       const oscillator = context.createOscillator()
       const gain = context.createGain()
-      oscillator.frequency.value = newest.type === 'SABOTAGE' ? 110 : 660
-      oscillator.type = newest.type === 'SABOTAGE' ? 'sawtooth' : 'sine'
+      oscillator.frequency.value = 110
+      oscillator.type = 'sawtooth'
       gain.gain.setValueAtTime(0.05, context.currentTime)
       gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.28)
       oscillator.connect(gain).connect(context.destination)
@@ -45,6 +116,34 @@ function App() {
     }
     previousFeedId.current = arena.feed[0]?.id
   }, [arena.feed, soundEnabled])
+
+  useEffect(() => {
+    if (!soundEnabled) {
+      previousCheckpoints.current = Object.fromEntries(
+        arena.teams.map((team) => [team.id, team.checkpoint]),
+      )
+      return
+    }
+
+    const advancedTeams = arena.teams.filter((team) => {
+      const previous = previousCheckpoints.current[team.id]
+      return previous !== undefined && team.checkpoint > previous
+    })
+
+    previousCheckpoints.current = Object.fromEntries(
+      arena.teams.map((team) => [team.id, team.checkpoint]),
+    )
+    advancedTeams.forEach(announceCheckpoint)
+  }, [arena.teams, soundEnabled])
+
+  useEffect(() => {
+    warmAnnouncerVoice()
+    window.speechSynthesis?.addEventListener('voiceschanged', warmAnnouncerVoice)
+    return () => {
+      window.speechSynthesis?.cancel()
+      window.speechSynthesis?.removeEventListener('voiceschanged', warmAnnouncerVoice)
+    }
+  }, [])
 
   const statusLabel = arena.connectionStatus === 'live'
     ? 'Firebase Live'
@@ -76,7 +175,7 @@ function App() {
               <button type="button" onClick={() => { setRunning(false); setElapsed(0) }} aria-label="Reset timer"><RotateCcw size={14} /></button>
             </div>
           </div>
-          <p><b>10 CHECKPOINTS</b><i />{arena.teams.length} TEAMS ACTIVE</p>
+          <p><b>{arena.totalCheckpoints} CHECKPOINTS</b><i />{arena.teams.length} TEAMS ACTIVE</p>
         </div>
 
         <div className="top-actions">
@@ -95,9 +194,9 @@ function App() {
       </header>
 
       <div className="dashboard-grid">
-        <CheckpointMap teams={arena.teams} />
+        <CheckpointMap teams={arena.teams} onSelectTeam={setSelectedTeamId} />
         <div className="right-arena-column">
-          <Leaderboard teams={arena.teams} />
+          <Leaderboard teams={arena.teams} onSelectTeam={setSelectedTeamId} />
         </div>
       </div>
 
@@ -113,6 +212,13 @@ function App() {
         open={simOpen}
         setOpen={setSimOpen}
       />
+      {selectedTeam && (
+        <TeamDetailViewer
+          key={selectedTeam.id}
+          team={{ ...selectedTeam, totalCheckpoints: arena.totalCheckpoints }}
+          onClose={() => setSelectedTeamId(null)}
+        />
+      )}
     </main>
   )
 }

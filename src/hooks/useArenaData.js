@@ -3,15 +3,65 @@ import { getApps, initializeApp } from 'firebase/app'
 import { getDatabase, onValue, ref } from 'firebase/database'
 import { mockFeed, mockTeams } from '../data/mockTeams'
 
+const DEFAULT_CONFIG = {
+  totalCheckpoints: 10,
+  arenaStatus: 'LIVE',
+  sabotageEnabled: true,
+}
+
+function isFirebaseDatabaseUrl(value) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:'
+      && (url.hostname.endsWith('.firebaseio.com')
+        || url.hostname.endsWith('.firebasedatabase.app'))
+  } catch {
+    return false
+  }
+}
+
+function normalizeTeam(team, id) {
+  return {
+    ...team,
+    name: team.teamName ?? team.name ?? id,
+    score: Number(team.score ?? 0),
+    sabotage: Object.hasOwn(team, 'sabotageDebuff')
+      ? team.sabotageDebuff
+      : (team.sabotage ?? null),
+    lastPush: team.lastUpdatedAt ?? team.lastPush ?? 0,
+  }
+}
+
+function normalizeEvent(event) {
+  const eventTypes = {
+    CHECKPOINT_CLEARED: 'CHECKPOINT',
+    SABOTAGE_APPLIED: 'SABOTAGE',
+    SABOTAGE_CLEARED: 'SABOTAGE',
+    SHIELD_ACTIVATED: 'SHIELD',
+    SHIELD_DEACTIVATED: 'SHIELD',
+  }
+
+  return {
+    ...event,
+    teamName: event.teamName ?? event.teamTag,
+    type: eventTypes[event.type] ?? event.type,
+    timestamp: event.createdAt ?? event.timestamp,
+  }
+}
+
 export function useArenaData() {
+  const databaseUrl = import.meta.env.VITE_FIREBASE_DATABASE_URL?.trim()
+  const teamsPath = import.meta.env.VITE_FIREBASE_TEAMS_PATH?.trim() || '/teams'
+  const detailsPath = import.meta.env.VITE_FIREBASE_DETAILS_PATH?.trim() || '/teams'
   const configured = [
     import.meta.env.VITE_FIREBASE_API_KEY,
-    import.meta.env.VITE_FIREBASE_DATABASE_URL,
     import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  ].every(Boolean)
+  ].every(Boolean) && isFirebaseDatabaseUrl(databaseUrl)
   const [simMode, setSimMode] = useState(!configured)
   const [teams, setTeams] = useState(mockTeams)
+  const [teamDetails, setTeamDetails] = useState({})
   const [feed, setFeed] = useState(mockFeed)
+  const [config, setConfig] = useState(DEFAULT_CONFIG)
   const [connectionStatus, setConnectionStatus] = useState(configured ? 'connecting' : 'simulation')
 
   useEffect(() => {
@@ -22,30 +72,52 @@ export function useArenaData() {
     const app = getApps()[0] ?? initializeApp({
       apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
       authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-      databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
+      databaseURL: databaseUrl,
       projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
       storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
       messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
       appId: import.meta.env.VITE_FIREBASE_APP_ID,
     })
     const database = getDatabase(app)
-    const unsubTeams = onValue(ref(database, '/teams'), (snapshot) => {
+    const unsubTeams = onValue(ref(database, teamsPath), (snapshot) => {
       setTeams(snapshot.val() ?? {})
       setConnectionStatus('live')
     }, () => setConnectionStatus('error'))
-    const unsubFeed = onValue(ref(database, '/feed'), (snapshot) => {
+    const unsubDetails = onValue(ref(database, detailsPath), (snapshot) => {
+      setTeamDetails(snapshot.val() ?? {})
+    }, () => setConnectionStatus('error'))
+    const unsubEvents = onValue(ref(database, '/events'), (snapshot) => {
       setFeed(snapshot.val() ?? {})
+    }, () => setConnectionStatus('error'))
+    const unsubConfig = onValue(ref(database, '/config'), (snapshot) => {
+      setConfig({ ...DEFAULT_CONFIG, ...(snapshot.val() ?? {}) })
     }, () => setConnectionStatus('error'))
 
     return () => {
       unsubTeams()
-      unsubFeed()
+      unsubDetails()
+      unsubEvents()
+      unsubConfig()
     }
-  }, [configured, simMode])
+  }, [configured, databaseUrl, detailsPath, simMode, teamsPath])
 
-  const teamEntries = useMemo(() => Object.entries(teams).map(([id, team]) => ({ id, ...team })), [teams])
+  const teamEntries = useMemo(
+    () => Object.entries(teams).map(([id, progress]) => {
+      const details = teamDetails[id] ?? {}
+      const merged = { ...details, ...progress }
+      return {
+        id,
+        ...normalizeTeam(merged, id),
+        rawDetails: details,
+        rawProgress: progress,
+      }
+    }),
+    [teamDetails, teams],
+  )
   const feedEntries = useMemo(
-    () => Object.entries(feed).map(([id, event]) => ({ id, ...event })).sort((a, b) => b.timestamp - a.timestamp),
+    () => Object.entries(feed)
+      .map(([id, event]) => ({ id, ...normalizeEvent(event) }))
+      .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)),
     [feed],
   )
 
@@ -101,6 +173,8 @@ export function useArenaData() {
     simMode,
     setSimMode,
     configured,
+    config,
+    totalCheckpoints: Number(config.totalCheckpoints ?? DEFAULT_CONFIG.totalCheckpoints),
     connectionStatus: simMode ? 'simulation' : connectionStatus,
     advanceTeam,
     setSabotage,

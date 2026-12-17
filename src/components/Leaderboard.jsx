@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Coins, Shield, TriangleAlert } from 'lucide-react'
 
-export function Leaderboard({ teams }) {
+export function Leaderboard({ teams, onSelectTeam }) {
   const ranked = [...teams].sort((a, b) =>
     b.checkpoint - a.checkpoint ||
     b.score - a.score ||
@@ -19,13 +19,15 @@ export function Leaderboard({ teams }) {
       </div>
       <div className="leaderboard">
         {ranked.map((team, index) => (
-          <motion.div
+          <motion.button
+            type="button"
             className={`leader-row ${index === 0 ? 'first-place' : ''}`}
             key={team.id}
             layout
             initial={{ opacity: 0, x: 18 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.28, delay: index * 0.05 }}
+            onClick={() => onSelectTeam(team.id)}
           >
             <div className="rank"><span>RANK</span>#{index + 1}</div>
             <div className="leader-team">
@@ -52,7 +54,7 @@ export function Leaderboard({ teams }) {
               {team.shieldActive && <span className="status-badge shield"><Shield size={9} />SHIELD</span>}
               {!team.sabotage && !team.shieldActive && <span className="status-badge clear">READY</span>}
             </div>
-          </motion.div>
+          </motion.button>
         ))}
       </div>
     </section>

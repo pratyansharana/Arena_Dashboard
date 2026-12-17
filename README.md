@@ -25,7 +25,7 @@ This React + Vite application displays team progress, scores, coins, shields, sa
 
 The system is a **hub-and-spoke** competition platform:
 
-- **Central Arena Hub:** this repository. It is displayed on the projector and subscribes to `/teams` and `/feed`.
+- **Central Arena Hub:** this repository. It is displayed on the projector and subscribes to `/teams`, `/events`, and `/config`.
 - **Team Spokes:** 4–5 isolated private starter repositories. Each repository runs its own GitHub Actions grading workflow after a push.
 - **Grading Authority:** private grading repository. It is cloned only inside the runner and is never copied into a team repository.
 - **Realtime Broker:** Firebase Realtime Database. Browser clients read it; privileged GitHub Actions runners write it through the Firebase Admin SDK.
@@ -50,7 +50,7 @@ GitHub Actions Runner
      +--> Firebase Admin SDK
              |
              +--> /teams/{teamId}
-             +--> /feed/{pushId}
+             +--> /events/{eventId}
                         |
                         v
              Firebase Realtime Database
@@ -123,6 +123,8 @@ Create `.env.local` in the repository root:
 VITE_FIREBASE_API_KEY=your-firebase-web-api-key
 VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
 VITE_FIREBASE_DATABASE_URL=https://your-project-default-rtdb.region.firebasedatabase.app
+VITE_FIREBASE_TEAMS_PATH=/teams
+VITE_FIREBASE_DETAILS_PATH=/teams
 VITE_FIREBASE_PROJECT_ID=your-project-id
 VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=your-messaging-sender-id
@@ -136,6 +138,8 @@ These names match `src/hooks/useArenaData.js` exactly:
 | `VITE_FIREBASE_API_KEY` | `apiKey` | Yes |
 | `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` | Optional for RTDB, included for Web app parity |
 | `VITE_FIREBASE_DATABASE_URL` | `databaseURL` | Yes |
+| `VITE_FIREBASE_TEAMS_PATH` | RTDB teams path | Optional; defaults to `/teams` |
+| `VITE_FIREBASE_DETAILS_PATH` | RTDB registration details path | Optional; defaults to `/teams` |
 | `VITE_FIREBASE_PROJECT_ID` | `projectId` | Yes |
 | `VITE_FIREBASE_STORAGE_BUCKET` | `storageBucket` | Optional |
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | `messagingSenderId` | Optional |
@@ -161,117 +165,126 @@ In Google Cloud/Firebase:
 
 ### `/teams/{teamId}`
 
-Each team occupies exactly one top-level team node.
+Each team occupies one top-level team node.
 
 ```json
 {
-  "name": "Team Alpha",
+  "passId": "GDG-HEIST-6CNGKQ",
+  "teamName": "PIP install",
+  "teamTag": "PIP",
+  "isSolo": false,
+  "memberCount": 3,
+  "avatar": {
+    "icon": "🛰️",
+    "colorName": "Cyber Cyan",
+    "colorHex": "#38bdf8"
+  },
+  "preferredStack": "Any stack works — I'm here for the chaos!",
+  "assignedRepo": "code-heist-team-04",
   "checkpoint": 7,
-  "score": 720,
   "coins": 180,
-  "sabotage": null,
   "shieldActive": true,
-  "lastPush": 1765728000000
+  "sabotageDebuff": null,
+  "lastUpdatedAt": 1734435000000
 }
 ```
 
-| Field | Type | Rules |
-|---|---|---|
-| `name` | `string` | Full display name |
-| `checkpoint` | `number` | Integer in range `0`–`10` |
-| `score` | `number` | Latest total points |
-| `coins` | `number` | Latest Hacker Coin total |
-| `sabotage` | `string \| null` | `DDOS_LAG`, `LOG_FLOOD`, `SYNTAX_FOG`, or `null` |
-| `shieldActive` | `boolean` | Whether a shield is active |
-| `lastPush` | `number` | Epoch milliseconds used as the final leaderboard tie-break |
+The dashboard reads `teamName`, `checkpoint`, `coins`, `shieldActive`, `sabotageDebuff`, and `lastUpdatedAt`. The remaining fields are retained for the organizer and future features.
 
-### `/feed/{pushId}`
+### `/config`
 
 ```json
 {
-  "teamName": "Team Alpha",
-  "message": "Cleared CP-07 and secured the payload",
-  "type": "CHECKPOINT",
-  "timestamp": 1765728205000
+  "totalCheckpoints": 10,
+  "arenaStatus": "LIVE",
+  "sabotageEnabled": true
 }
 ```
 
-Valid `type` values used by the UI are:
+### `/events/{eventId}`
 
-- `CHECKPOINT`
-- `SABOTAGE`
-- `SHIELD`
-- `SYSTEM`
+```json
+{
+  "teamId": "team_04",
+  "teamTag": "PIP",
+  "type": "CHECKPOINT_CLEARED",
+  "message": "[PIP] cleared Checkpoint 2 (+75 coins)",
+  "createdAt": 1734436200000
+}
+```
 
-Timestamps must be epoch milliseconds (`Date.now()`), not ISO strings.
+`CHECKPOINT_CLEARED` events are shown as checkpoint activity. Timestamps must be epoch milliseconds.
+
+### `/checkpoints/{teamId}/{checkpoint}`
+
+```json
+{
+  "1": {
+    "clearedAt": 1734435600000,
+    "coinsAwarded": 50
+  }
+}
+```
+
+The dashboard currently reads `/teams`, `/events`, and `/config`. `/checkpoints` is stored for detailed checkpoint history.
 
 ### Initial database seed
 
-Load this structure once with the Firebase Console, Emulator, Admin SDK, or a one-time organizer script:
+Load the exact Firebase structure from your team sheet into the Realtime Database. The dashboard expects this top-level shape:
 
 ```json
 {
+  "config": {
+    "totalCheckpoints": 10,
+    "arenaStatus": "LIVE",
+    "sabotageEnabled": true
+  },
   "teams": {
-    "team_alpha": {
-      "name": "Team Alpha",
+    "team_04": {
+      "passId": "GDG-HEIST-6CNGKQ",
+      "teamName": "PIP install",
+      "teamTag": "PIP",
+      "isSolo": false,
+      "memberCount": 3,
+      "avatar": {
+        "icon": "🛰️",
+        "colorName": "Cyber Cyan",
+        "colorHex": "#38bdf8"
+      },
+      "preferredStack": "Any stack works — I'm here for the chaos!",
+      "assignedRepo": "code-heist-team-04",
       "checkpoint": 0,
-      "score": 0,
-      "coins": 0,
-      "sabotage": null,
+      "coins": 100,
       "shieldActive": false,
-      "lastPush": 0
-    },
-    "team_beta": {
-      "name": "Team Beta",
-      "checkpoint": 0,
-      "score": 0,
-      "coins": 0,
-      "sabotage": null,
-      "shieldActive": false,
-      "lastPush": 0
-    },
-    "team_gamma": {
-      "name": "Team Gamma",
-      "checkpoint": 0,
-      "score": 0,
-      "coins": 0,
-      "sabotage": null,
-      "shieldActive": false,
-      "lastPush": 0
-    },
-    "team_delta": {
-      "name": "Team Delta",
-      "checkpoint": 0,
-      "score": 0,
-      "coins": 0,
-      "sabotage": null,
-      "shieldActive": false,
-      "lastPush": 0
-    },
-    "team_epsilon": {
-      "name": "Team Epsilon",
-      "checkpoint": 0,
-      "score": 0,
-      "coins": 0,
-      "sabotage": null,
-      "shieldActive": false,
-      "lastPush": 0
+      "sabotageDebuff": null,
+      "lastUpdatedAt": 1734435000000
     }
   },
-  "feed": {
-    "arena_started": {
-      "teamName": "Arena System",
-      "message": "Arena is live. Waiting for the first push.",
-      "type": "SYSTEM",
-      "timestamp": 0
+  "checkpoints": {
+    "team_04": {
+      "1": {
+        "clearedAt": 1734435600000,
+        "coinsAwarded": 50
+      }
+    }
+  },
+  "events": {
+    "evt_001": {
+      "teamId": "team_04",
+      "teamTag": "PIP",
+      "type": "CHECKPOINT_CLEARED",
+      "message": "[PIP] cleared Checkpoint 2 (+75 coins)",
+      "createdAt": 1734436200000
     }
   }
 }
 ```
 
+The old mock contract used `name`, `sabotage`, `lastPush`, and `/feed`; those remain available only as simulation fallback fields.
+
 ### Recommended RTDB Security Rules
 
-The following rules allow the public projector browser to read `/teams` and `/feed`, prevent browser writes, and allow Firebase Admin SDK writes.
+The following rules allow the public projector browser to read `/teams`, `/events`, `/checkpoints`, and `/config`, prevent browser writes, and allow Firebase Admin SDK writes.
 
 ```json
 {
@@ -282,7 +295,15 @@ The following rules allow the public projector browser to read `/teams` and `/fe
       ".read": true,
       ".write": false
     },
-    "feed": {
+    "events": {
+      ".read": true,
+      ".write": false
+    },
+    "checkpoints": {
+      ".read": true,
+      ".write": false
+    },
+    "config": {
       ".read": true,
       ".write": false
     }
@@ -294,7 +315,7 @@ Important:
 
 - Realtime Database security rules do not apply to privileged Firebase Admin SDK operations.
 - GitHub Actions runners authenticate as an administrator using `FIREBASE_SERVICE_ACCOUNT`.
-- Never enable `.write: true` for `/teams` or `/feed` for unauthenticated browser users.
+- Never enable `.write: true` for the public data paths for unauthenticated browser users.
 - Publish the rules before inviting teams to push.
 
 ### Leaderboard tie-break contract
@@ -788,7 +809,7 @@ Switch back to live RTDB mode only after `.env.local` is populated and Firebase 
 - [ ] RTDB region and database URL copied to `.env.local`
 - [ ] Service account key generated
 - [ ] Browser read rules published
-- [ ] Browser `.write` disabled for `/teams` and `/feed`
+- [ ] Browser `.write` disabled for `/teams`, `/events`, `/checkpoints`, and `/config`
 - [ ] Seed teams verified
 - [ ] Feed seeded with a recent `SYSTEM` event
 - [ ] Time server/date format confirmed
@@ -814,7 +835,7 @@ Push a harmless commit to each team repository and verify:
 - [ ] Grader workflow completes
 - [ ] Team node appears under the correct `teamId`
 - [ ] `name`, `checkpoint`, `score`, `coins`, `sabotage`, `shieldActive`, and `lastPush` have valid types
-- [ ] A real checkpoint increase appears in `/feed`
+- [ ] A real checkpoint increase appears in `/events`
 - [ ] The projector sees the team on the correct checkpoint
 - [ ] The team moves once, not multiple times
 - [ ] `lastPush` uses epoch milliseconds
@@ -838,7 +859,7 @@ Push a harmless commit to each team repository and verify:
 
 - [ ] Stop team pushes
 - [ ] Seed or reset `/teams`
-- [ ] Clear or archive `/feed`
+- [ ] Clear or archive `/events`
 - [ ] Add an `Arena System` event announcing the reset
 - [ ] Switch to Mock Mode only if RTDB is intentionally unavailable
 - [ ] Rotate exposed service-account credentials after use
@@ -862,7 +883,7 @@ Check:
 
 - Database URL is correct
 - RTDB exists in the selected Firebase project
-- `/teams` and `/feed` read rules are enabled
+- `/teams`, `/events`, `/checkpoints`, and `/config` read rules are enabled
 - Browser can access Firebase
 - The browser console contains no API key/domain mismatch
 
