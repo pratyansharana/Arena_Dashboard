@@ -126,7 +126,7 @@ button { cursor: pointer; }
   text-shadow: 4px 4px 0 var(--pink), -2px -2px 0 rgba(57,217,255,.5);
   font-variant-numeric: tabular-nums;
 }
-.timer-actions { display: grid; grid-template-columns: repeat(3, 34px); gap: 4px; }
+.timer-actions { display: grid; grid-template-columns: repeat(2, 34px); gap: 4px; }
 .timer-actions button {
   height: 34px;
   display: grid;
@@ -137,6 +137,8 @@ button { cursor: pointer; }
   color: #d7cae5;
 }
 .timer-actions button:hover { color: var(--cyan); border-color: var(--cyan); }
+.timer-actions button.is-running { color:var(--pink); border-color:rgba(255,79,163,.55); background:rgba(255,79,163,.12); }
+.timer-actions button:disabled { opacity:.38; cursor:not-allowed; }
 .race-clock p { margin: 5px 0 0; color: #b6a4c4; font: 900 8px/1 "Segoe UI", sans-serif; letter-spacing: 1.4px; }
 .race-clock p b { color: var(--cyan); }
 .race-clock p i { width: 4px; height: 4px; display: inline-block; border-radius: 50%; background: var(--pink); margin: 0 8px 2px; }
@@ -144,12 +146,12 @@ button { cursor: pointer; }
 .top-actions {
   height: 100%;
   display: grid;
-  grid-template-columns: 155px 148px 98px 118px;
+  grid-template-columns: 155px 98px 98px 118px;
   align-content: center;
   gap: 7px;
   padding: 9px 10px;
 }
-.connection-pill, .mock-pill, .audio-pill, .open-sim-button {
+.connection-pill, .bgm-pill, .audio-pill, .open-sim-button {
   height: 40px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -162,12 +164,8 @@ button { cursor: pointer; }
 .connection-pill.live i { background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
 .connection-pill.error i { background: var(--rose); }
 .connection-pill strong { white-space: nowrap; }
-.mock-pill { display: flex; align-items: center; justify-content: center; gap: 7px; font: 900 8px/1 "Segoe UI", sans-serif; cursor: pointer; }
-.mock-pill input { display: none; }
-.mock-pill span { width: 30px; height: 16px; border-radius: 20px; background: #453553; position: relative; }
-.mock-pill span::after { content: ""; position: absolute; width: 10px; height: 10px; border-radius: 50%; left: 3px; top: 3px; background: #af9abb; transition: .2s; }
-.mock-pill input:checked + span { background: rgba(255,79,163,.24); }
-.mock-pill input:checked + span::after { left: 17px; background: var(--pink); }
+.bgm-pill { display:flex; align-items:center; justify-content:center; gap:6px; font:900 8px/1 "Segoe UI",sans-serif; }
+.bgm-pill.on { color:var(--pink); border-color:rgba(255,79,163,.38); }
 .audio-pill { display: flex; align-items: center; justify-content: center; gap: 6px; font: 900 8px/1 "Segoe UI", sans-serif; }
 .audio-pill.on { color: var(--cyan); border-color: rgba(57,217,255,.32); }
 .open-sim-button { display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; border-color: rgba(255,79,163,.45); background: linear-gradient(135deg, rgba(255,79,163,.28), rgba(57,217,255,.12)); font: 900 8px/1 "Segoe UI", sans-serif; }
@@ -406,7 +404,7 @@ button { cursor: pointer; }
   min-height:78px;
   flex:0 0 78px;
   display:grid;
-  grid-template-columns:36px minmax(130px,1fr) 60px 66px 92px;
+  grid-template-columns:36px minmax(130px,1fr) 66px 92px;
   align-items:center;
   gap:6px;
   border:1px solid rgba(255,255,255,.06);
@@ -430,9 +428,9 @@ button { cursor: pointer; }
 .leader-team span { color:var(--cyan); margin-top:4px; font:900 8px/1 "Segoe UI",sans-serif }
 .leader-progress { height:4px; width:100%; max-width:125px; border-radius:4px; background:#352a40; margin-top:5px; overflow:hidden }
 .leader-progress i { display:block; height:100%; border-radius:4px; background:linear-gradient(90deg,var(--pink),var(--cyan)) }
-.leader-score,.coin-count { display:grid; grid-template-columns:1fr }
-.leader-score strong,.coin-count strong { font:1000 13px/1 "Courier New",monospace }
-.leader-score span,.coin-count span:last-child { color:#897897; margin-top:4px; font:900 7px/1 "Segoe UI",sans-serif; letter-spacing:1px }
+.coin-count { display:grid; grid-template-columns:1fr }
+.coin-count strong { font:1000 13px/1 "Courier New",monospace }
+.coin-count span:last-child { color:#897897; margin-top:4px; font:900 7px/1 "Segoe UI",sans-serif; letter-spacing:1px }
 .coin-count { grid-template-columns:20px 1fr; align-items:center }
 .coin-count strong,.coin-count span:last-child { grid-column:2 }
 .coin { grid-row:1/3; width:17px; height:17px; border-radius:50%; display:grid; place-items:center; background:var(--amber); color:#3a2600 }
@@ -750,19 +748,22 @@ button { cursor: pointer; }
 .control-grid { display:grid; grid-template-columns:1fr 52px 46px; gap:4px; margin:7px 0 }
 .control-grid select { margin:0 }.control-grid button { height:32px; border:1px solid #594766; border-radius:7px;background:#1d1729;color:#fff;font-size:8px }
 .control-button.shield { height:32px;border-color:rgba(57,217,255,.35);color:var(--cyan);margin-bottom:7px }
+.control-status { margin:7px 0 0; padding:7px 8px; border-radius:7px; font:800 8px/1.35 "Segoe UI",sans-serif }
+.control-status.success { color:#79f2c0; background:rgba(52,211,153,.12); border:1px solid rgba(52,211,153,.28) }
+.control-status.error { color:#ff9ab5; background:rgba(255,91,120,.12); border:1px solid rgba(255,91,120,.28) }
 .reset-button { width:100%;height:28px;border:1px solid rgba(255,91,120,.3);border-radius:7px;background:rgba(255,91,120,.06);color:#ffc0cb;font-size:8px }
 .sim-content button:disabled { opacity:.45;cursor:not-allowed }
 
 @media (max-width:1500px) {
   .topbar { grid-template-columns:300px minmax(300px,1fr) 470px }
-  .top-actions { grid-template-columns:145px 140px 86px 86px }
+  .top-actions { grid-template-columns:145px 86px 86px 86px }
   .dashboard-grid { grid-template-columns:minmax(620px,64fr) minmax(360px,36fr) }
-  .leader-row { grid-template-columns:32px minmax(110px,1fr) 52px 58px 82px }
+  .leader-row { grid-template-columns:32px minmax(110px,1fr) 58px 82px }
 }
 @media (max-width:1200px) {
   .topbar { grid-template-columns:250px minmax(260px,1fr) 390px }
-  .top-actions { grid-template-columns:125px 125px 70px 70px }
-  .leader-row { grid-template-columns:28px minmax(90px,1fr) 46px 48px 68px }
+  .top-actions { grid-template-columns:125px 70px 70px 70px }
+  .leader-row { grid-template-columns:28px minmax(90px,1fr) 48px 68px }
   .leader-avatar { width:28px;height:28px }
   .leader-team strong { font-size:8px }
   .status-badge { font-size:6px;padding:4px }

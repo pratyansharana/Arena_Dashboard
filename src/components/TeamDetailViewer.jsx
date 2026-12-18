@@ -668,10 +668,11 @@ function ExtraFields({ data, excluded }) {
   )
 }
 
-export function TeamDetailViewer({ team, onClose }) {
+export function TeamDetailViewer({ team, onClose, spendCoins, simMode }) {
   const [spendAmount, setSpendAmount] = useState('')
   const [sessionSpent, setSessionSpent] = useState(0)
   const [spendStatus, setSpendStatus] = useState({ type: 'info', text: '' })
+  const [spending, setSpending] = useState(false)
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -690,7 +691,7 @@ export function TeamDetailViewer({ team, onClose }) {
   const progressPercent = Math.min(100, (currentCheckpoint / totalCheckpoints) * 100)
 
   const availableCoins = Number(progress.coins ?? team.coins ?? 0)
-  const remainingCoins = Math.max(0, availableCoins - sessionSpent)
+  const remainingCoins = Math.max(0, availableCoins)
   const knownDetails = DETAIL_FIELDS.map(([key, label, icon]) => ({
     key,
     label,
@@ -698,7 +699,7 @@ export function TeamDetailViewer({ team, onClose }) {
     value: details[key],
   })).filter(({ key, value }) => key !== 'teamId' || value)
 
-  const handleSpend = (event) => {
+  const handleSpend = async (event) => {
     event.preventDefault()
     const amount = Number(spendAmount)
 
@@ -711,12 +712,26 @@ export function TeamDetailViewer({ team, onClose }) {
       return
     }
 
-    setSessionSpent((current) => current + amount)
-    setSpendAmount('')
-    setSpendStatus({
-      type: 'success',
-      text: `${amount.toLocaleString()} coins spent in this dashboard session.`,
-    })
+    setSpending(true)
+    try {
+      const source = Object.hasOwn(progress, 'coins') ? 'progress' : 'details'
+      await spendCoins(team.id, amount, source)
+      setSessionSpent((current) => current + amount)
+      setSpendAmount('')
+      setSpendStatus({
+        type: 'success',
+        text: simMode
+          ? `${amount.toLocaleString()} coins spent in this dashboard session.`
+          : `${amount.toLocaleString()} coins spent and synced to Firebase.`,
+      })
+    } catch (error) {
+      setSpendStatus({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Unable to spend coins. Please try again.',
+      })
+    } finally {
+      setSpending(false)
+    }
   }
 
   return (
@@ -859,8 +874,8 @@ export function TeamDetailViewer({ team, onClose }) {
                   aria-label="Coin amount"
                 />
               </div>
-              <button type="submit" className="tdv-spend-btn" disabled={remainingCoins <= 0}>
-                Spend coins
+              <button type="submit" className="tdv-spend-btn" disabled={remainingCoins <= 0 || spending}>
+                {spending ? 'Spending...' : 'Spend coins'}
               </button>
             </div>
 
@@ -883,7 +898,9 @@ export function TeamDetailViewer({ team, onClose }) {
             </div>
 
             <p className={`tdv-spend-msg is-${spendStatus.type}`} aria-live="polite">
-              {spendStatus.text || 'Session-only: the team balance is not written to Firebase.'}
+              {spendStatus.text || (simMode
+                ? 'Simulation mode: the team balance is updated in this dashboard session.'
+                : 'Coins are deducted from the live Firebase RTDB balance.')}
             </p>
           </form>
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getApps, initializeApp } from 'firebase/app'
-import { getDatabase, onValue, ref } from 'firebase/database'
+import { getDatabase, onValue, ref, runTransaction, update } from 'firebase/database'
 import { mockFeed, mockTeams } from '../data/mockTeams'
 
 const DEFAULT_CONFIG = {
@@ -30,6 +30,15 @@ function normalizeTeam(team, id) {
       : (team.sabotage ?? null),
     lastPush: team.lastUpdatedAt ?? team.lastPush ?? 0,
   }
+}
+
+function getTeamFieldPath(basePath, teamId, field) {
+  const normalizedBase = basePath.replace(/\/+$/, '')
+  return `${normalizedBase}/${teamId}/${field}`
+}
+
+function getTeamPath(basePath, teamId) {
+  return `${basePath.replace(/\/+$/, '')}/${teamId}`
 }
 
 function normalizeEvent(event) {
@@ -125,46 +134,127 @@ export function useArenaData() {
     setTeams((current) => ({ ...current, [teamId]: updater(current[teamId]) }))
   }
 
+  const getLiveDatabase = () => {
+    const app = getApps()[0] ?? initializeApp({
+      apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+      databaseURL: databaseUrl,
+      projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: import.meta.env.VITE_FIREBASE_APP_ID,
+    })
+    return getDatabase(app)
+  }
+
   const appendFeed = (event) => {
     setFeed((current) => ({ ...current, [`sim-${Date.now()}-${Math.random().toString(16).slice(2)}`]: event }))
   }
 
-  const advanceTeam = (teamId) => {
+  const advanceTeam = async (teamId) => {
     const team = teams[teamId]
-    if (!team || team.checkpoint >= 10) return
-    const nextCheckpoint = team.checkpoint + 1
+    const checkpoint = Number(team?.checkpoint ?? 0)
+    if (!team || checkpoint >= 10) return
+    const nextCheckpoint = checkpoint + 1
     const timestamp = Date.now()
+    const progress = {
+      checkpoint: nextCheckpoint,
+      score: Number(team.score ?? 0) + 100,
+      coins: Number(team.coins ?? 0) + 50,
+    }
+    if (!simMode) {
+      await update(ref(getLiveDatabase(), getTeamPath(teamsPath, teamId)), {
+        ...progress,
+        lastUpdatedAt: timestamp,
+      })
+      return
+    }
     updateTeam(teamId, (current) => ({
       ...current,
-      checkpoint: nextCheckpoint,
-      score: current.score + 100,
-      coins: current.coins + 50,
+      ...progress,
       lastPush: timestamp,
     }))
     appendFeed({ teamName: team.name, message: `Cleared CP-${String(nextCheckpoint).padStart(2, '0')} (+100 PTS, +50 Coins)`, type: 'CHECKPOINT', timestamp })
   }
 
-  const setSabotage = (teamId, sabotage) => {
+  const setSabotage = async (teamId, sabotage) => {
     const team = teams[teamId]
     if (!team) return
+    if (!simMode) {
+      await update(ref(getLiveDatabase(), getTeamPath(teamsPath, teamId)), {
+        sabotageDebuff: sabotage,
+        lastUpdatedAt: Date.now(),
+      })
+      return
+    }
     updateTeam(teamId, (current) => ({ ...current, sabotage }))
     appendFeed({ teamName: team.name, message: sabotage ? `Received ${sabotage} debuff` : 'Sabotage debuff cleared', type: 'SABOTAGE', timestamp: Date.now() })
   }
 
-  const toggleShield = (teamId) => {
+  const toggleShield = async (teamId) => {
     const team = teams[teamId]
     if (!team) return
     const active = !team.shieldActive
+    if (!simMode) {
+      await update(ref(getLiveDatabase(), getTeamPath(teamsPath, teamId)), {
+        shieldActive: active,
+        lastUpdatedAt: Date.now(),
+      })
+      return
+    }
     updateTeam(teamId, (current) => ({ ...current, shieldActive: active }))
     appendFeed({ teamName: team.name, message: active ? 'Shield activated - damage blocked' : 'Shield deactivated', type: 'SHIELD', timestamp: Date.now() })
   }
 
-  const resetTeams = () => {
+  const resetTeams = async () => {
+    if (!simMode) {
+      const resetUpdates = Object.fromEntries(Object.entries(teams).map(([id]) => [
+        id,
+        {
+          checkpoint: 0,
+          score: 0,
+          coins: 0,
+          sabotageDebuff: null,
+          shieldActive: false,
+          lastUpdatedAt: 0,
+        },
+      ]))
+      await update(ref(getLiveDatabase(), teamsPath), resetUpdates)
+      return
+    }
     setTeams((current) => Object.fromEntries(Object.entries(current).map(([id, team]) => [
       id,
       { ...team, checkpoint: 0, score: 0, coins: 0, sabotage: null, shieldActive: false, lastPush: 0 },
     ])))
     appendFeed({ teamName: 'Arena System', message: 'All teams reset to the Starting Dock', type: 'SYSTEM', timestamp: Date.now() })
+  }
+
+  const spendCoins = async (teamId, amount, source = 'progress') => {
+    if (simMode) {
+      const currentCoins = Number(teams[teamId]?.coins ?? 0)
+      if (!Number.isFinite(currentCoins) || amount > currentCoins) {
+        throw new Error('The team does not have enough coins.')
+      }
+      updateTeam(teamId, (current) => ({
+        ...current,
+        coins: currentCoins - amount,
+      }))
+      return
+    }
+
+    const database = getLiveDatabase()
+    const basePath = source === 'details' ? detailsPath : teamsPath
+    const coinsRef = ref(database, getTeamFieldPath(basePath, teamId, 'coins'))
+    const result = await runTransaction(coinsRef, (currentCoins) => {
+      if (currentCoins === null) return undefined
+      const balance = Number(currentCoins)
+      if (!Number.isFinite(balance) || balance < amount) return undefined
+      return balance - amount
+    })
+
+    if (!result.committed) {
+      throw new Error('The coin balance changed before the transaction completed. Please try again.')
+    }
   }
 
   return {
@@ -180,5 +270,6 @@ export function useArenaData() {
     setSabotage,
     toggleShield,
     resetTeams,
+    spendCoins,
   }
 }

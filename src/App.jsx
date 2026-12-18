@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Volume2, VolumeX, Pause, Play, RotateCcw, Zap } from 'lucide-react'
+import { Volume2, VolumeX, Pause, Play, RotateCcw, Zap, Music2 } from 'lucide-react'
 import { CheckpointMap } from './components/CheckpointMap'
 import { Leaderboard } from './components/Leaderboard'
 import { SimControls } from './components/SimControls'
@@ -15,30 +15,74 @@ function formatTime(seconds) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
+const CHECKPOINT_ANNOUNCEMENTS = [
+  (team) => `Team ${team.name} punched their ticket to Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} locked in Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} conquered Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} broke through to Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} claimed Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} cleared Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} shipped past Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} hit green on Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} crossed the Checkpoint ${team.checkpoint} threshold.`,
+  (team) => `Team ${team.name} leveled up to Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} is officially on the board at Checkpoint ${team.checkpoint}.`,
+  (team) => `Checkpoint ${team.checkpoint} falls to Team ${team.name}.`,
+  (team) => `Team ${team.name} surges into Checkpoint ${team.checkpoint}.`,
+  (team) => `Team ${team.name} leaves Checkpoint ${team.checkpoint - 1} in the rearview—now at ${team.checkpoint}.`,
+  (team) => `Team ${team.name} just made Checkpoint ${team.checkpoint} look easy.`,
+]
+
+let previousAnnouncementIndex = -1
+
+function getCheckpointAnnouncement(team) {
+  let index = Math.floor(Math.random() * CHECKPOINT_ANNOUNCEMENTS.length)
+  if (index === previousAnnouncementIndex) {
+    index = (index + 1 + Math.floor(Math.random() * (CHECKPOINT_ANNOUNCEMENTS.length - 1))) % CHECKPOINT_ANNOUNCEMENTS.length
+  }
+  previousAnnouncementIndex = index
+  return CHECKPOINT_ANNOUNCEMENTS[index](team)
+}
+
+const ANNOUNCEMENT_STINGERS = [
+  { notes: [220, 330, 440, 660], wave: 'sawtooth', interval: 0.09 },
+  { notes: [261.63, 392, 523.25, 783.99], wave: 'square', interval: 0.075 },
+  { notes: [196, 293.66, 392, 587.33], wave: 'triangle', interval: 0.105 },
+  { notes: [329.63, 493.88, 659.25, 987.77], wave: 'sawtooth', interval: 0.07 },
+  { notes: [246.94, 369.99, 493.88, 739.99], wave: 'square', interval: 0.08 },
+]
+
+let previousStingerIndex = -1
+
 function playArcadeStinger() {
   const AudioContextClass = window.AudioContext || window.webkitAudioContext
   if (!AudioContextClass) return
 
   const context = new AudioContextClass()
-  const notes = [220, 330, 440, 660]
   const now = context.currentTime
+  let stingerIndex = Math.floor(Math.random() * ANNOUNCEMENT_STINGERS.length)
+  if (stingerIndex === previousStingerIndex) {
+    stingerIndex = (stingerIndex + 1 + Math.floor(Math.random() * (ANNOUNCEMENT_STINGERS.length - 1))) % ANNOUNCEMENT_STINGERS.length
+  }
+  previousStingerIndex = stingerIndex
+  const stinger = ANNOUNCEMENT_STINGERS[stingerIndex]
 
-  notes.forEach((frequency, index) => {
+  stinger.notes.forEach((frequency, index) => {
     const oscillator = context.createOscillator()
     const gain = context.createGain()
-    const start = now + (index * 0.09)
-    oscillator.type = index === 0 ? 'sawtooth' : 'square'
+    const start = now + (index * stinger.interval)
+    oscillator.type = index === 0 ? stinger.wave : 'square'
     oscillator.frequency.setValueAtTime(frequency, start)
     gain.gain.setValueAtTime(0.0001, start)
-    gain.gain.exponentialRampToValueAtTime(0.07, start + 0.015)
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18)
+    gain.gain.exponentialRampToValueAtTime(0.09, start + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22)
     oscillator.connect(gain).connect(context.destination)
     oscillator.start(start)
-    oscillator.stop(start + 0.19)
+    oscillator.stop(start + 0.23)
   })
 
   context.resume()
-  window.setTimeout(() => context.close(), 850)
+  window.setTimeout(() => context.close(), 950)
 }
 
 function getAnnouncerVoice() {
@@ -57,21 +101,19 @@ function getAnnouncerVoice() {
   }) ?? englishVoices[0]
 }
 
-function announceCheckpoint(team) {
+function announceCheckpoint(team, timeoutRef) {
   playArcadeStinger()
 
   if (!window.speechSynthesis) return
-  const utterance = new SpeechSynthesisUtterance(
-    `Team ${team.name}! Checkpoint ${team.checkpoint}!`,
-  )
+  const utterance = new SpeechSynthesisUtterance(getCheckpointAnnouncement(team))
   const voice = getAnnouncerVoice()
   if (voice) utterance.voice = voice
   utterance.rate = 0.88
-  utterance.pitch = 0.76
+  utterance.pitch = 0.2
   utterance.volume = 1
   window.speechSynthesis.resume()
   window.speechSynthesis.cancel()
-  window.setTimeout(() => window.speechSynthesis.speak(utterance), 430)
+  timeoutRef.current = window.setTimeout(() => window.speechSynthesis.speak(utterance), 430)
 }
 
 function warmAnnouncerVoice() {
@@ -84,10 +126,15 @@ function App() {
   const [elapsed, setElapsed] = useState(0)
   const [running, setRunning] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [bgmPlaying, setBgmPlaying] = useState(false)
+  const [bgmError, setBgmError] = useState('')
   const [simOpen, setSimOpen] = useState(false)
   const [selectedTeamId, setSelectedTeamId] = useState(null)
   const previousFeedId = useRef(arena.feed[0]?.id)
   const previousCheckpoints = useRef({})
+  const announcedCheckpoints = useRef(new Set())
+  const announcementTimeout = useRef(null)
+  const bgmAudio = useRef(null)
   const selectedTeam = useMemo(
     () => arena.teams.find((team) => team.id === selectedTeamId),
     [arena.teams, selectedTeamId],
@@ -127,23 +174,62 @@ function App() {
 
     const advancedTeams = arena.teams.filter((team) => {
       const previous = previousCheckpoints.current[team.id]
-      return previous !== undefined && team.checkpoint > previous
+      if (previous === undefined) return false
+      if (team.checkpoint < previous) {
+        announcedCheckpoints.current.clear()
+        return false
+      }
+      const announcementKey = `${team.id}:${team.checkpoint}`
+      if (team.checkpoint <= previous || announcedCheckpoints.current.has(announcementKey)) {
+        return false
+      }
+      announcedCheckpoints.current.add(announcementKey)
+      return true
     })
 
     previousCheckpoints.current = Object.fromEntries(
       arena.teams.map((team) => [team.id, team.checkpoint]),
     )
-    advancedTeams.forEach(announceCheckpoint)
+    advancedTeams.forEach((team) => announceCheckpoint(team, announcementTimeout))
   }, [arena.teams, soundEnabled])
 
   useEffect(() => {
+    const timeoutRef = announcementTimeout
     warmAnnouncerVoice()
     window.speechSynthesis?.addEventListener('voiceschanged', warmAnnouncerVoice)
     return () => {
       window.speechSynthesis?.cancel()
       window.speechSynthesis?.removeEventListener('voiceschanged', warmAnnouncerVoice)
+      window.clearTimeout(timeoutRef.current)
     }
   }, [])
+
+  useEffect(() => () => {
+    bgmAudio.current?.pause()
+    bgmAudio.current = null
+  }, [])
+
+  const toggleBgm = async () => {
+    setBgmError('')
+    if (!bgmAudio.current) {
+      bgmAudio.current = new Audio('/vidssave.com%20GTA%206%20-%20Official%20Main%20Theme%20Music%20(Full%20Version)%2048KBPS.mp3')
+      bgmAudio.current.loop = true
+      bgmAudio.current.volume = 0.35
+    }
+
+    try {
+      if (bgmPlaying) {
+        bgmAudio.current.pause()
+        setBgmPlaying(false)
+      } else {
+        await bgmAudio.current.play()
+        setBgmPlaying(true)
+      }
+    } catch {
+      setBgmPlaying(false)
+      setBgmError('BGM could not be played.')
+    }
+  }
 
   const statusLabel = arena.connectionStatus === 'live'
     ? 'Firebase Live'
@@ -170,9 +256,28 @@ function App() {
           <div className="timer">
             <strong>{formatTime(elapsed)}</strong>
             <div className="timer-actions">
-              <button type="button" onClick={() => setRunning(true)} aria-label="Start timer"><Play size={14} fill="currentColor" /></button>
-              <button type="button" onClick={() => setRunning(false)} aria-label="Pause timer"><Pause size={14} fill="currentColor" /></button>
-              <button type="button" onClick={() => { setRunning(false); setElapsed(0) }} aria-label="Reset timer"><RotateCcw size={14} /></button>
+              <button
+                type="button"
+                className={running ? 'is-running' : ''}
+                onClick={() => setRunning((value) => !value)}
+                aria-label={running ? 'Pause timer' : 'Start timer'}
+                aria-pressed={running}
+                title={running ? 'Pause timer' : 'Start timer'}
+              >
+                {running ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRunning(false)
+                  setElapsed(0)
+                }}
+                disabled={elapsed === 0}
+                aria-label="Reset timer"
+                title="Reset timer"
+              >
+                <RotateCcw size={14} />
+              </button>
             </div>
           </div>
           <p><b>{arena.totalCheckpoints} CHECKPOINTS</b><i />{arena.teams.length} TEAMS ACTIVE</p>
@@ -180,11 +285,16 @@ function App() {
 
         <div className="top-actions">
           <div className={`connection-pill ${arena.connectionStatus}`}><i /><strong>{arena.connectionStatus === 'live' ? 'RTDB LIVE SYNCED' : statusLabel.toUpperCase()}</strong></div>
-          <label className="mock-pill">
-            <input type="checkbox" checked={arena.simMode} onChange={(event) => arena.setSimMode(event.target.checked)} />
-            <span />
-            MOCK SIMULATION
-          </label>
+          <button
+            className={`bgm-pill ${bgmPlaying ? 'on' : ''}`}
+            type="button"
+            onClick={toggleBgm}
+            aria-label={bgmPlaying ? 'Pause background music' : 'Play background music'}
+            title={bgmError || 'Play background music'}
+          >
+            <Music2 size={14} />
+            <span>{bgmPlaying ? 'BGM ON' : 'PLAY BGM'}</span>
+          </button>
           <button className={`audio-pill ${soundEnabled ? 'on' : ''}`} type="button" onClick={() => setSoundEnabled((value) => !value)} aria-label="Toggle sound">
             {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
             <span>{soundEnabled ? 'AUDIO' : 'MUTE'}</span>
@@ -217,6 +327,8 @@ function App() {
           key={selectedTeam.id}
           team={{ ...selectedTeam, totalCheckpoints: arena.totalCheckpoints }}
           onClose={() => setSelectedTeamId(null)}
+          spendCoins={arena.spendCoins}
+          simMode={arena.simMode}
         />
       )}
     </main>

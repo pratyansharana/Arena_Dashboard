@@ -40,10 +40,6 @@ export function Leaderboard({ teams, onSelectTeam }) {
                 </div>
               </div>
             </div>
-            <div className="leader-score">
-              <strong>{Number(team.score || 0).toLocaleString()}</strong>
-              <span>PTS</span>
-            </div>
             <div className="coin-count">
               <span className="coin"><Coins size={11} /></span>
               <strong>{Number(team.coins || 0).toLocaleString()}</strong>
